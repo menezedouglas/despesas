@@ -1,0 +1,15 @@
+import { spawn } from 'node:child_process';
+import { mkdtemp, writeFile, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+const directory=await mkdtemp(join(tmpdir(),'despesas-packaged-native-'));
+const env={...process.env,APP_ENV:'demo',DESPESAS_TEST_USER_DATA:join(directory,'demo')};
+delete env.ELECTRON_RUN_AS_NODE;for(const key of Object.keys(env))if(key.startsWith('PLUGGY_'))delete env[key];
+const executable=resolve('release/Despesas-1.0.0-Windows-x64.exe');
+const child=spawn(executable,[],{env,stdio:'ignore',windowsHide:true});
+await mkdir('test-results',{recursive:true});
+await writeFile('test-results/portable-launch.json',JSON.stringify({executable,pid:child.pid,syntheticDirectory:directory,timestamp:new Date().toISOString(),note:'Launch recorded; verify the visible Despesas demo window and close it normally.'},null,2));
+console.log(`Portable demo launched (PID ${child.pid}); close the demo window after visual verification.`);
+const code=await new Promise((resolve,reject)=>{child.once('exit',resolve);child.once('error',reject);});
+console.log(`Portable launcher closed with exit code ${code}.`);
+if(code!==0)process.exitCode=1;

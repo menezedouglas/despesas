@@ -1,0 +1,85 @@
+{
+  "name": "despesas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline shared expenses for Windows and Linux",
+  "author": "Despesas contributors",
+  "license": "MIT",
+  "main": "build/main.cjs",
+  "scripts": {
+    "dev": "npm run build && node scripts/launch.mjs",
+    "build": "vite build && node scripts/build-electron.mjs",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "node scripts/e2e.mjs",
+    "test:packaged": "node scripts/packaged-e2e.mjs",
+    "test:bank-config": "node scripts/bank-configuration-e2e.mjs",
+    "test:accounts": "node scripts/account-selection-e2e.mjs",
+    "test:sources": "node scripts/financial-sources-e2e.mjs",
+    "test:ui": "node scripts/ui-review.mjs",
+    "test:portable": "node scripts/portable-smoke.mjs",
+    "package:win": "npm run build && electron-builder --win portable --x64",
+    "package:linux": "npm run build && electron-builder --linux AppImage --x64",
+    "package:dir": "npm run build && electron-builder --dir",
+    "verify": "npm run typecheck && npm test && npm run build",
+    "audit:artifacts": "node scripts/audit-artifacts.mjs"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.2.8",
+    "lucide-vue-next": "0.468.0",
+    "sql.js": "1.13.0",
+    "vue": "3.5.22",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@tailwindcss/vite": "4.1.16",
+    "@types/node": "24.10.0",
+    "@types/sql.js": "1.4.9",
+    "@vitejs/plugin-vue": "6.0.1",
+    "electron": "38.4.0",
+    "electron-builder": "26.0.12",
+    "esbuild": "0.25.12",
+    "tailwindcss": "4.1.16",
+    "typescript": "5.9.3",
+    "vite": "7.1.12",
+    "vite-plugin-singlefile": "2.3.0",
+    "vitest": "3.2.4",
+    "vue-tsc": "3.1.1"
+  },
+  "build": {
+    "appId": "app.despesas.desktop",
+    "productName": "Despesas",
+    "asar": true,
+    "afterPack": "scripts/customize-windows.cjs",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "build/**",
+      "dist/**",
+      "assets/**",
+      "package.json",
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md"
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "icon": "assets/icon.ico",
+      "target": "portable",
+      "artifactName": "Despesas-${version}-Windows-${arch}.${ext}"
+    },
+    "linux": {
+      "icon": "assets/icon.png",
+      "target": "AppImage",
+      "category": "Office",
+      "artifactName": "Despesas-${version}-Linux-${arch}.${ext}"
+    }
+  },
+  "allowScripts": {
+    "electron@38.4.0": true,
+    "esbuild@0.25.12": true,
+    "electron-winstaller@5.4.0": true
+  }
+}

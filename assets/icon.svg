@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Despesas">
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="#195D4D"/>
+  <path d="M188 116h170v284l-21-14-21 14-21-14-21 14-21-14-21 14-22-14-22 14V116Z" fill="#8FB5A2" transform="rotate(9 273 258)"/>
+  <path d="M141 105h210v292l-26-17-26 17-27-17-26 17-26-17-27 17-26-17-26 17V105Z" fill="#F7F8F5"/>
+  <path d="M188 165h116M188 209h116M188 253h62M284 253h20" fill="none" stroke="#195D4D" stroke-width="18" stroke-linecap="round"/>
+  <path d="M188 307h116" fill="none" stroke="#9DB2A5" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="361" cy="353" r="66" fill="#C5DECC" stroke="#195D4D" stroke-width="12"/>
+  <path d="m332 353 20 20 37-41" fill="none" stroke="#195D4D" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

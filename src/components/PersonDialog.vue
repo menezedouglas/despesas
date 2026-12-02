@@ -1,0 +1,10 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import type { DespesasApi, Person } from '../shared/model';
+import AppDialog from './AppDialog.vue';
+const props = defineProps<{ api: DespesasApi; person?: Person; ownerId: string }>();
+const emit = defineEmits<{ close: []; saved: [] }>();
+const name = ref(props.person?.name ?? ''), aliases = ref(props.person?.aliases.join(', ') ?? ''), error = ref(''), busy = ref(false);
+async function save() { busy.value = true; error.value = ''; try { await props.api.savePerson({ ...(props.person ? { id: props.person.id, expectedVersion: props.person.version } : {}), name: name.value.trim(), aliases: aliases.value.split(',').map(a => a.trim()).filter(Boolean), archived: props.person?.archived ?? false }); emit('saved'); } catch (cause) { error.value = cause instanceof Error ? cause.message : 'Não foi possível salvar.'; } finally { busy.value = false; } }
+</script>
+<template><AppDialog :title="person ? 'Editar pessoa' : 'Cadastrar pessoa'" subtitle="As pessoas participam dos rateios sem precisar de uma conta." :busy="busy" @close="emit('close')"><form class="dialog-body" @submit.prevent="save"><label class="field"><span>Nome</span><input v-model="name" required autofocus maxlength="100" placeholder="Como a pessoa se chama?" /></label><label class="field"><span>Apelidos <small>opcional</small></span><input v-model="aliases" maxlength="300" placeholder="Ex.: Ana, Aninha" /><small>Separe por vírgulas. A interpretação também reconhece estes nomes.</small></label><p v-if="person?.id === ownerId" class="muted">Este é o titular do perfil. “Eu” e “você” continuam se referindo a esta pessoa.</p><p v-if="error" class="error-message" role="alert">{{ error }}</p><footer class="dialog-footer"><button class="button secondary" type="button" :disabled="busy" @click="emit('close')">Voltar</button><button class="button primary" :disabled="busy">{{ busy ? 'Salvando…' : person ? 'Salvar alterações' : 'Cadastrar pessoa' }}</button></footer></form></AppDialog></template>
