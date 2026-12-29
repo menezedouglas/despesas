@@ -78,7 +78,7 @@ function inspectDirectory(path, isRelease) {
     if (forbiddenPath(label)) findings.push(`${label}: private file path`);
     if (entry.name === 'app.asar') { inspectAsar(absolute); continue; }
     if (/\.(?:exe|AppImage|zip|7z|blockmap|pak|dll|bin|dat)$/i.test(entry.name)) continue;
-    // A portable executable is checked through the unpacked app.asar generated with it.
+    // Windows installers are checked through the unpacked app.asar generated with them.
     // Files up to 30 MiB are inspected; Chromium's own third-party notices are legitimate.
     if (statSync(absolute).size > 30 * 1024 * 1024) continue;
     const bytes = readFileSync(absolute);

@@ -3,7 +3,7 @@ import { join, resolve, relative, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
-import { parseConfiguredIdentifiers, parseOptionalAccountIdentifiers, parseEnvironment, readConfiguration } from './environment';
+import { parseConfiguredIdentifiers, parseOptionalAccountIdentifiers, parseEnvironment, readConfiguration, resolveConfigurationPath } from './environment';
 import { atomicWrite, readDatabase } from './file-store';
 import { isTrustedDocumentUrl } from './security';
 import { openDatabase } from '../src/infrastructure/database';
@@ -20,9 +20,12 @@ app.setName(APP_NAME);
 // The verification harness only accepts a synthetic profile under the OS temporary directory.
 const testDirectory=process.env.DESPESAS_TEST_USER_DATA;
 if(testDirectory){const target=resolve(testDirectory);const child=relative(resolve(tmpdir()),target);if(child.startsWith('..')||isAbsolute(child)||!/^despesas-(?:e2e|packaged)-[^\\/]+[\\/]/i.test(child))throw new Error('Invalid synthetic test profile');app.setPath('userData',target);}
-const configurationPath=app.isPackaged||testDirectory?join(app.getPath('userData'),'config.env'):join(process.cwd(),'.env');
+let configurationPath:string;
 let environment:AppEnvironment;
-try{environment=parseEnvironment(process.env.APP_ENV??readConfiguration(configurationPath,['APP_ENV']).APP_ENV);}
+try{
+  configurationPath=resolveConfigurationPath({packaged:app.isPackaged,userDataDirectory:app.getPath('userData'),workingDirectory:process.cwd(),executablePath:app.getPath('exe'),syntheticProfile:!!testDirectory,explicitPath:process.env.DESPESAS_CONFIG_FILE});
+  environment=parseEnvironment(process.env.APP_ENV??readConfiguration(configurationPath,['APP_ENV']).APP_ENV);
+}
 catch(error){process.stderr.write((error as Error).message+'\n');app.exit(1);throw error;}
 // A demo process must never signal or reveal an already running personal window.
 if(environment==='demo')app.setPath('userData',join(app.getPath('userData'),'demo-runtime'));
@@ -71,7 +74,7 @@ async function resetDemo(session:WindowSession):Promise<void>{
   session.database=database;session.service=service;
 }
 function createWindow():BrowserWindow{
-  const window=new BrowserWindow({width:1320,height:900,minWidth:480,minHeight:600,show:false,title:APP_NAME,titleBarStyle:'default',icon:join(__dirname,'../assets/icon.png'),backgroundColor:nativeTheme.shouldUseDarkColors?'#101010':'#F7F8F5',webPreferences:{preload:join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,spellcheck:false,partition:environment==='demo'?'despesas-demo':undefined}});
+  const window=new BrowserWindow({width:1320,height:900,minWidth:480,minHeight:600,show:false,frame:false,title:APP_NAME,icon:join(__dirname,'../assets/icon.png'),backgroundColor:nativeTheme.shouldUseDarkColors?'#101010':'#F7F8F5',webPreferences:{preload:join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,spellcheck:false,partition:environment==='demo'?'despesas-demo':undefined}});
   const contentsId=window.webContents.id;
   const session:WindowSession={window,generation:0,ready:Promise.resolve(),theme:'system'};
   sessions.set(contentsId,session);
@@ -80,16 +83,49 @@ function createWindow():BrowserWindow{
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-navigate',(event,url)=>{if(!isTrustedDocumentUrl(url,rendererUrl))event.preventDefault();});
   window.webContents.on('will-attach-webview',event=>event.preventDefault());
+  window.webContents.on('before-input-event',(event,input)=>{
+    if(input.type!=='keyDown'||input.alt)return;
+    const command=process.platform==='darwin'?input.meta:input.control,key=input.key.toLowerCase();
+    if(key==='f11'&&!command){event.preventDefault();window.setFullScreen(!window.isFullScreen());return;}
+    if(!command)return;
+    if(key==='n'&&input.shift&&environment==='demo'){
+      event.preventDefault();if(!input.isAutoRepeat)createWindow();
+    }else if(key==='r'){
+      event.preventDefault();if(input.shift)window.webContents.reloadIgnoringCache();else window.webContents.reload();
+    }else if(key==='0'){
+      event.preventDefault();window.webContents.setZoomLevel(0);
+    }else if(key==='+'||key==='='||key==='-'){
+      event.preventDefault();window.webContents.setZoomLevel(window.webContents.getZoomLevel()+(key==='-'?-.5:.5));
+    }
+  });
   window.webContents.session.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
   window.webContents.session.setPermissionCheckHandler(()=>false);
   window.webContents.session.on('will-download',event=>event.preventDefault());
   window.webContents.on('render-process-gone',()=>{session.generation++;session.service=undefined;session.database?.close();session.database=undefined;});
   window.on('closed',()=>{session.generation++;session.database?.close();sessions.delete(contentsId);});
+  const sendWindowState=()=>{if(!window.webContents.isDestroyed())window.webContents.send('despesas:window-state',{maximized:window.isMaximized()});};
+  window.on('maximize',sendWindowState);
+  window.on('unmaximize',sendWindowState);
   window.on('focus',()=>applyNativeTheme(session));
   window.once('ready-to-show',()=>{applyNativeTheme(session);window.show();});
   void window.loadFile(rendererPath);
   return window;
 }
+ipcMain.handle('despesas:windowControl',(event,action:unknown)=>{
+  try{
+    const session=sessions.get(event.sender.id);
+    if(!session||session.window.isDestroyed()||event.senderFrame!==event.sender.mainFrame||!isTrustedDocumentUrl(event.senderFrame.url,rendererUrl))throw new Error('Unauthorized IPC sender');
+    const window=session.window;
+    if(action==='getState')return {ok:true,value:{maximized:window.isMaximized()}};
+    if(action==='minimize'){window.minimize();return {ok:true};}
+    if(action==='toggleMaximize'){
+      if(window.isMaximized())window.unmaximize();else window.maximize();
+      return {ok:true,value:{maximized:window.isMaximized()}};
+    }
+    if(action==='close'){window.close();return {ok:true};}
+    throw new Error('Unknown window control');
+  }catch(error){return {ok:false,error:publicError(error)};}
+});
 const operations=['getSnapshot','interpretDescription','saveExpense','cancelExpense','savePerson','saveGroup','recordSettlement','cancelSettlement','savePreferences','importStatement','reviewMovement','configureBank','saveAccountSettings','saveBillSettings'] as const;
 for(const operation of operations)ipcMain.handle(`despesas:${operation}`,async(event,input)=>{
   try{
@@ -108,7 +144,7 @@ for(const operation of operations)ipcMain.handle(`despesas:${operation}`,async(e
 });
 app.whenReady().then(async()=>{
   if(environment==='personal')personalService=await createPersonalService();
-  Menu.setApplicationMenu(Menu.buildFromTemplate([{label:APP_NAME,submenu:[...(environment==='demo'?[{label:'Nova janela de demonstração',accelerator:'CmdOrCtrl+Shift+N',click:()=>{createWindow();}}]:[]),{role:'reload'},{role:'forceReload'},{type:'separator'},{role:'quit'}]},{label:'Exibir',submenu:[{role:'zoomIn'},{role:'zoomOut'},{role:'resetZoom'},{role:'togglefullscreen'}]}]));
+  Menu.setApplicationMenu(null);
   createWindow();
 }).catch(error=>{dialog.showErrorBox('Despesas','Não foi possível abrir o aplicativo. Verifique a configuração e a cópia de segurança da base. '+publicError(error));app.exit(1);});
 app.on('second-instance',()=>{if(environment==='demo')createWindow();else{const first=BrowserWindow.getAllWindows()[0];first?.show();first?.focus();}});

@@ -11,7 +11,9 @@ import GroupDialog from './components/GroupDialog.vue';
 import SettlementDialog from './components/SettlementDialog.vue';
 import ImportPeriodDialog from './components/ImportPeriodDialog.vue';
 import AccountSettingsDialog from './components/AccountSettingsDialog.vue';
+import DesktopTitlebar from './components/DesktopTitlebar.vue';
 const props = defineProps<{ api: DespesasApi }>();
+document.documentElement.dataset.desktop = window.despesasWindow ? 'true' : 'false';
 const snapshot = ref<Snapshot>(), fatal = ref(''), loading = ref(true), busy = ref(false), toast = ref(''), toastError = ref(false);
 const page = ref('summary'), mobileNav = ref(false), search = ref(''), groupFilter = ref(''), personFilter = ref(''), showCancelled = ref(false), showArchived = ref(false), bankFilter = ref('review');
 const selectedMonth = ref(''), phrase = ref(''), phraseGroup = ref(''), interpreting = ref(false), textRevision = ref(0);
@@ -145,6 +147,7 @@ onUnmounted(() => { clearTimeout(toastTimer); systemTheme.removeEventListener('c
 </script>
 
 <template>
+  <DesktopTitlebar />
   <div v-if="loading || fatal" class="startup"><ReceiptText :size="38" /><h1>{{ APP_NAME }}</h1><p :role="fatal ? 'alert' : 'status'">{{ fatal || 'Organizando tudo por aqui…' }}</p><button v-if="fatal" class="button secondary" @click="reloadApp">Tentar novamente</button></div>
   <div v-else-if="snapshot" class="app-shell">
     <a href="#main-content" class="skip-link">Pular para o conteúdo</a>

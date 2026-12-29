@@ -28,12 +28,13 @@ On Linux, use the same commands with `npm` instead of `npm.cmd`. Electron needs 
 | `npm run test:e2e` | Browser and desktop checks defined in `scripts/e2e.mjs` |
 | `npm run test:packaged` | Verify a packaged binary with isolated synthetic profiles; pass its path after `--` for Linux |
 | `npm run test:bank-config` | Verify four comma-separated item IDs, startup precedence and preference fallback in Electron without banking credentials |
+| `npm run test:config` | Verify file-based startup mode, `.env`/legacy precedence and isolated profiles; pass a packaged executable after `--` to check it |
 | `npm run test:accounts` | Verify discovered-account selection, partial discoveries and import messages with an offline synthetic personal UI |
 | `npm run test:sources` | Verify period confirmation, checking/card separation, account and bill links, unequal responsibility and currency-safe source views |
 | `npm run test:ui` | Exercise bank review, edits, dialogs, statements, themes and narrow layouts |
-| `npm run test:portable` | Launch the actual portable executable for native visual verification; close its window to finish |
+| `npm run test:installer` | Verify the Windows installer through a guarded temporary installation, synthetic-profile launch and uninstall |
 | `npm run package:dir` | Produce an unpacked desktop application |
-| `npm run package:win` | Produce a Windows x64 portable executable |
+| `npm run package:win` | Build the Windows x64 assisted NSIS installer at `release/Despesas-Setup-1.0.0-Windows-x64.exe` |
 | `npm run package:linux` | Produce a Linux x64 AppImage; tested in Ubuntu/WSLg |
 | `npm run audit:artifacts` | Inspect distributable artifacts for excluded private files |
 | `npm run verify` | Typecheck, tests and build |
@@ -48,6 +49,16 @@ SQL.js runs actual SQLite compiled to JavaScript (the `sql-asm.js` distribution;
 
 Windows packaging sets `signAndEditExecutable: false` and applies icon/version metadata in the local `afterPack` hook through the `rcedit` binary supplied by the pinned electron-winstaller dependency. This avoids the host's unavailable symbolic-link creation during the default metadata-tool extraction. The resulting application is unsigned; no signing certificate or signing credentials are included. `assets/` contains the editable local icon source and its generated desktop formats.
 
+To build the Windows installer, run:
+
+```powershell
+npm.cmd run package:win
+```
+
+Open `release/Despesas-Setup-1.0.0-Windows-x64.exe` and follow the Brazilian Portuguese installation wizard. It installs for the current user by default, normally below `%LOCALAPPDATA%/Programs/Despesas`, and lets you choose the installation folder. Installation creates Desktop and Start menu shortcuts and a Windows Apps uninstall entry. Remove the installed app through **Settings > Apps > Installed apps > Despesas > Uninstall** or its generated uninstaller. Standard uninstallation preserves the personal profile under `%APPDATA%/Despesas`, including the database and private `.env`/legacy `config.env`; keep the backup procedure below when updating or reinstalling.
+
+The installer contains the application resources and Electron runtime. The source checkout's `.env` is development configuration and contains private credentials, so it is not included in Setup. Personal configuration belongs in the persistent user profile, preferably `%APPDATA%/Despesas/.env` on Windows; an existing `%APPDATA%/Despesas/config.env` remains supported. The installed app does not search the source checkout or the working directory used by a shortcut. See the selection order below. The first NSIS setup passed a real temporary install/uninstall cycle and all seven runtime groups using synthetic profiles; [verification.md](docs/verification.md) distinguishes that earlier installer record from the later configuration correction.
+
 The Linux artifact is `release/Despesas-1.0.0-Linux-x86_64.AppImage`. It passed the packaged flows with Chromium sandboxing enabled in WSLg, using AppImage's extraction mode:
 
 ```sh
@@ -61,7 +72,7 @@ Direct FUSE mounting was unavailable because `libfuse.so.2` was missing; extract
 
 ## Select the environment
 
-Only the main process reads `APP_ENV` at startup. An unknown value stops startup with a clear diagnostic before personal storage is opened. The default is `demo`. Neither URL parameters, renderer code nor IPC can switch the app to `personal`.
+The main process selects one configuration file before interpreting `APP_ENV`. At this stage it extracts only `APP_ENV`; banking credentials are interpreted and passed to the banking client only in `personal`. An unknown `APP_ENV` stops startup with a clear diagnostic before personal storage is opened. Without an `APP_ENV` in the selected file or process environment, the default remains `demo`. Neither URL parameters, renderer code nor IPC can switch the app to `personal`.
 
 Windows PowerShell:
 
@@ -76,7 +87,17 @@ Linux:
 APP_ENV=personal npm run dev
 ```
 
-For development, copy `.env.example` to a private `.env` in the working directory and set `APP_ENV=personal`. In a packaged installation, put configuration in `config.env` under Electron's application user-data directory. Environment variables take precedence. Do not place secrets next to the installed executable or commit configuration files.
+For development, copy `.env.example` to a private `.env` in the working directory and set `APP_ENV=personal`. For an installed Windows app, close its windows, put the personal configuration in `%APPDATA%/Despesas/.env`, including `APP_ENV=personal`, and reopen it through the installed shortcut. You can keep an existing `config.env` in that profile if there is no higher-priority `.env`.
+
+For a real launch, a nonblank `DESPESAS_CONFIG_FILE` takes precedence over automatic file discovery, in development or after installation. It must name an absolute path to an existing file. An invalid explicit path stops startup; a blank value uses the normal discovery rules. Otherwise an installed app chooses the first existing file in this order:
+
+1. `<userData>/.env` — normally `%APPDATA%/Despesas/.env` on Windows.
+2. `<userData>/config.env` — the compatible legacy location.
+3. `.env` in the folder containing the installed `Despesas.exe`.
+
+Only that file is used; contents from other candidate files are not merged. Process environment variables override values in the selected file, including `APP_ENV`. Development without an explicit path uses the working directory's `.env`. An installed app never searches an arbitrary working directory or discovers the project checkout automatically. With no configuration file and no process `APP_ENV`, it opens the demo.
+
+Keep the profile's `.env` as the persistent location. The executable-adjacent fallback is inside the installation folder and can be removed during uninstall; private files must never be committed or embedded in Setup. Restart the main application process after changing the file or process environment.
 
 | Behavior | `personal` | `demo` |
 | --- | --- | --- |
@@ -90,7 +111,7 @@ The browser artifact is always the demo. Open `dist/Despesas.html` directly with
 
 Electron demo processes use a separate `<userData>/demo-runtime` lock directory and a nonpersistent Chromium session partition. Opening a demo therefore cannot focus or communicate with an existing personal-profile process through the single-instance lock, and Chromium session storage is separate. Each demo window/document still owns its own SQLite database; the Chromium partition does not identify the financial session.
 
-In **Preferências > Aparência e região**, **Escuro** uses black and neutral grays with black primary buttons and readable light text. The topbar uses the interface surfaces; the native window frame and menus follow the saved preference. **Acompanhar o sistema** uses the operating system theme. Personal profiles restore their saved theme after restarting.
+In **Preferências > Aparência e região**, **Escuro** uses black and neutral grays with black primary buttons and readable light text. The desktop window uses an app-styled titlebar with a draggable area and minimize, maximize/restore and close controls. It follows the theme and remains usable with modal forms open; there is no horizontal **Despesas / Exibir** menu. **Acompanhar o sistema** uses the operating system theme. Personal profiles restore their saved theme after restarting. Keyboard shortcuts remain available: `Ctrl+R` reloads, `Ctrl+Shift+R` forces a reload, `Ctrl++`, `Ctrl+-` and `Ctrl+0` adjust zoom and `F11` toggles fullscreen. In demo mode, `Ctrl+Shift+N` opens another window.
 
 ## Personal data and backups
 
@@ -142,7 +163,7 @@ PLUGGY_REMEMBER_SECRET=false
 
 `PLUGGY_ITEM_IDS` accepts up to five distinct IDs separated by commas; spaces, empty entries and duplicates are removed. Every configured item is queried for accounts. Optional `PLUGGY_ACCOUNT_IDS` accepts the same comma-separated format and selects which accounts have their transactions imported. A blank or absent value uses the saved account selection; when no selection exists, the app discovers accounts. Do not fill it with an example placeholder. Prefer selecting discovered accounts by name in the interface. Restart the main application process after changing the configuration file.
 
-At startup, nonempty configured item/account lists take precedence over saved preferences, so an old saved selection cannot hide new IDs from the file. For `PLUGGY_ITEM_IDS`, an absent variable restores saved items and an explicitly empty value clears the item selection. For optional `PLUGGY_ACCOUNT_IDS`, both blank and absent values preserve saved account choices. Clear accounts through preferences when you want discovery again. Changes saved in preferences apply immediately; a nonempty file/environment value takes precedence again on the next start. Omit the variables to manage persistent selections entirely through preferences; the optional account variable may also remain blank. Development reads the working directory's `.env`; packaged applications read `<userData>/config.env`.
+At startup, nonempty configured item/account lists take precedence over saved preferences, so an old saved selection cannot hide new IDs from the file. For `PLUGGY_ITEM_IDS`, an absent variable restores saved items and an explicitly empty value clears the item selection. For optional `PLUGGY_ACCOUNT_IDS`, both blank and absent values preserve saved account choices. Clear accounts through preferences when you want discovery again. Changes saved in preferences apply immediately; a nonempty file/environment value takes precedence again on the next start. Omit the variables to manage persistent selections entirely through preferences; the optional account variable may also remain blank. File discovery follows **Select the environment** above, and process environment variables override the one selected file.
 
 The app does not embed a connection widget. It reads data already available at Pluggy; personal items normally follow Meu Pluggy's approximately daily update. Import completion and the latest known source update are separate timestamps. Each imported page is reexecutable and upserted by provider identity; completion advances only after the selected import finishes. Repeating a failed import cannot erase manual changes or manufacture duplicate movements for the same identity.
 
@@ -174,13 +195,13 @@ The original provider debit/credit type is retained in `sourceType`. Clear refun
 
 The Electron renderer uses context isolation and sandboxing with Node integration disabled. Main validates the invoking top-level document and every command payload. The main process derives demo-session identity from the document/window; the browser demo cannot ask for a personal environment.
 
-Windows x64 delivery includes `release/Despesas-1.0.0-Windows-x64.exe` and the unpacked application at `release/win-unpacked/Despesas.exe`. Linux delivery includes `release/Despesas-1.0.0-Linux-x86_64.AppImage`, verified under WSLg in extraction mode. The offline demo is `dist/Despesas.html`, also distributed with notices as `release/Despesas-1.0.0-Offline-demo.zip`. The current typecheck/build and 192 unit/integration tests passed on both hosts. Eleven desktop/browser groups, eight existing UI groups, seven account-selection groups and seven source/billing/unequal-split groups also passed. Packaged runtime checks use synthetic profiles for persistence, crash/reload recovery, navigation and cancellation history. The earlier real Windows portable launcher smoke opened the native form and closed normally; see the verification record for the final payload results. Artifacts are unsigned.
+Windows x64 delivery uses the assisted installer `release/Despesas-Setup-1.0.0-Windows-x64.exe`; `release/win-unpacked/Despesas.exe` is its packaged application payload. Linux delivery includes `release/Despesas-1.0.0-Linux-x86_64.AppImage`, verified under WSLg in extraction mode. The offline demo is `dist/Despesas.html`, also distributed with notices as `release/Despesas-1.0.0-Offline-demo.zip`. The current configuration correction passed typecheck/build and 206 unit/integration tests on Windows and Ubuntu/WSLg. Eight startup-configuration groups passed from Windows source, the rebuilt Windows packaged app and the actual Linux AppImage; the rebuilt Windows app also passed seven runtime groups. Automated checks use synthetic profiles. The authorized private local configuration repair is recorded separately. Earlier application/UI checks and the first NSIS setup's seven lifecycle groups plus seven installed-runtime groups remain in the verification history; installation over the owner's existing app was not repeated for this correction. Artifacts are unsigned.
 
 See [verification.md](docs/verification.md) for executed commands, reports and precise limits. Banking tests replace only the transport with fictional responses; no real bank synchronization occurred. The original approved design and a real-account import by the owner remain separate acceptance steps. All artifacts are local; publishing, purchasing services and connecting real accounts require separate instructions.
 
 Card support covers read-only source classification, provider bill headers and local responsibility/payment-account links. Credit-limit management, installment scheduling, automatic payment matching and payment initiation are outside this scope. People/account ownership links are chosen explicitly; no person is inferred from a card number, merchant or bank name. This feature's implementation and verification did not access private configuration, personal records or live banking; the earlier read-only protocol diagnosis is recorded separately.
 
-The E2E harness can set `DESPESAS_TEST_USER_DATA` for either packaged or unpackaged Electron, only to a child profile below an OS-temporary `despesas-e2e-*` or `despesas-packaged-*` directory. Paths outside that restricted pattern are rejected. Test configuration is read from the synthetic profile's `config.env`, and the harness removes inherited `PLUGGY_*` variables before launching. This is a synthetic verification facility, never a way to redirect the app to an arbitrary personal database.
+The E2E harness can set `DESPESAS_TEST_USER_DATA` for either packaged or unpackaged Electron, only to a child profile below an OS-temporary `despesas-e2e-*` or `despesas-packaged-*` directory. Paths outside that restricted pattern are rejected. Test file discovery is restricted to that synthetic profile's `.env`, then legacy `config.env`; it ignores `DESPESAS_CONFIG_FILE`, the working directory and executable-adjacent files. The harness also removes inherited `PLUGGY_*` variables before launching. This is a synthetic verification facility, never a way to redirect the app to an arbitrary personal database.
 
 ## Transaction query diagnostics
 

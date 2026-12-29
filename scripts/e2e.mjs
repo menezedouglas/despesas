@@ -43,6 +43,26 @@ try{
   assert.equal(await page.evaluate(()=>typeof window.require),'undefined');
   const security=await application.evaluate(({BrowserWindow})=>{const p=BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();return {sandbox:p.sandbox,contextIsolation:p.contextIsolation,nodeIntegration:p.nodeIntegration};});
   assert.deepEqual(security,{sandbox:true,contextIsolation:true,nodeIntegration:false});report('Electron sandbox and contextBridge');
+  assert.equal(await application.evaluate(({Menu,BrowserWindow})=>Menu.getApplicationMenu()===null&&!BrowserWindow.getAllWindows()[0].isMenuBarVisible()),true);
+  const mainWindow=await application.browserWindow(page);
+  await expect(page.getByRole('group',{name:'Controles da janela',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Maximizar janela',exact:true}).click();
+  await expect.poll(()=>mainWindow.evaluate(window=>window.isMaximized())).toBe(true);
+  await page.getByRole('button',{name:'Restaurar janela',exact:true}).click();
+  await expect.poll(()=>mainWindow.evaluate(window=>window.isMaximized())).toBe(false);
+  await page.getByRole('button',{name:'Minimizar janela',exact:true}).click();
+  await expect.poll(()=>mainWindow.evaluate(window=>window.isMinimized())).toBe(true);
+  await mainWindow.evaluate(window=>{window.restore();window.focus();});
+  await expect.poll(()=>mainWindow.evaluate(window=>window.isMinimized())).toBe(false);
+  await page.getByRole('button',{name:'Preencher manualmente',exact:true}).click();
+  const windowModal=page.getByRole('dialog').last();
+  await windowModal.getByRole('button',{name:'Maximizar janela',exact:true}).click();
+  await expect.poll(()=>mainWindow.evaluate(window=>window.isMaximized())).toBe(true);
+  await windowModal.getByRole('button',{name:'Restaurar janela',exact:true}).click();
+  await expect.poll(()=>mainWindow.evaluate(window=>window.isMaximized())).toBe(false);
+  await windowModal.getByRole('button',{name:'Fechar diálogo',exact:true}).click();
+  await expect(windowModal).toHaveCount(0);
+  report('App-styled window controls minimize, maximize and restore, including with a modal open');
   const accountFeatures=await page.evaluate(async()=>{
     const state=await window.despesas.getSnapshot();const bank=state.accounts.find(a=>a.type==='BANK'),card=state.accounts.find(a=>a.type==='CREDIT'),bill=state.bills[0];
     await window.despesas.saveAccountSettings({accountId:card.id,defaultPersonId:state.people.find(p=>p.name==='Ana').id,paymentAccountId:bank.id});
@@ -52,7 +72,12 @@ try{
   });
   assert.deepEqual(accountFeatures.period,{dateFrom:'2026-12-01',dateTo:'2026-12-02'});assert.equal(accountFeatures.paymentAccountId,accountFeatures.expectedPaymentAccountId);report('Typed IPC period, account responsibility and bill-payment associations');
   const invalid=await page.evaluate(async()=>{try{await window.despesas.savePerson({name:'Intrusão',aliases:[],archived:false,environment:'personal'});return false;}catch{return true;}});assert.ok(invalid);report('IPC rejected unrecognized environment argument');
-  const secondWindow=application.waitForEvent('window');await application.evaluate(({Menu})=>Menu.getApplicationMenu().items[0].submenu.items[0].click());const second=await secondWindow;
+  // CDP keyboard events bypass Electron's native before-input-event handler.
+  const secondWindow=application.waitForEvent('window');await application.evaluate(({BrowserWindow})=>{
+    const window=BrowserWindow.getAllWindows()[0];window.focus();
+    const modifiers=[process.platform==='darwin'?'meta':'control','shift'];
+    window.webContents.sendInputEvent({type:'keyDown',keyCode:'N',modifiers});window.webContents.sendInputEvent({type:'keyUp',keyCode:'N',modifiers});
+  });const second=await secondWindow;
   await expect(second.getByRole('heading',{name:'Resumo',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Pessoas',exact:true}).click();await createPerson(page,'Pessoa da janela A');
   const a=await page.evaluate(()=>window.despesas.getSnapshot()),b=await second.evaluate(()=>window.despesas.getSnapshot());assert.equal(a.people.length,initial.people.length+1);assert.equal(b.people.length,initial.people.length);
@@ -61,6 +86,10 @@ try{
   await page.getByRole('button',{name:'Resumo',exact:true}).click();await createExpense(page,'Despesa da janela A','Pessoa da janela A');
   assert.equal((await second.evaluate(()=>window.despesas.getSnapshot())).expenses.length,initial.expenses.length);
   await page.reload();await expect(page.getByRole('heading',{name:'Resumo',exact:true})).toBeVisible();assert.equal((await page.evaluate(()=>window.despesas.getSnapshot())).expenses.length,initial.expenses.length);report('Two demo windows isolated; reload resets people and expense');
+  const secondClosed=second.waitForEvent('close');
+  await second.getByRole('button',{name:'Fechar janela',exact:true}).click().catch(error=>{if(!second.isClosed())throw error;});
+  await secondClosed;
+  await expect.poll(()=>application.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().length)).toBe(1);
   await page.screenshot({path:join(output,'electron-summary.png'),fullPage:true});
   for(const [label,file] of [['Despesas','expenses'],['Acertos','settlements'],['Extrato bancário','bank'],['Pessoas','people'],['Grupos','groups']]){await page.getByRole('button',{name:new RegExp(`^${label}(?:$| )`)}).first().click();await page.screenshot({path:join(output,`electron-${file}.png`),fullPage:true});}
   await page.getByRole('button',{name:'Preferências',exact:true}).click();

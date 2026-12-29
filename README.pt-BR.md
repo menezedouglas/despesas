@@ -28,12 +28,13 @@ No Linux, os mesmos comandos usam `npm` em vez de `npm.cmd`. O Electron precisa 
 | `npm run test:e2e` | Executar os percursos de navegador/desktop definidos no script |
 | `npm run test:packaged` | Verificar um binário empacotado com perfis sintéticos; no Linux, informe o caminho após `--` |
 | `npm run test:bank-config` | Verificar quatro IDs separados por vírgula e sua precedência sobre preferências antigas, sem credenciais bancárias |
+| `npm run test:config` | Verificar modo inicial pelo arquivo, prioridade de `.env`/legado e isolamento dos perfis; passe um executável empacotado após `--` para verificá-lo |
 | `npm run test:accounts` | Verificar a seleção de contas descobertas e as mensagens de importação com uma interface pessoal fictícia offline |
 | `npm run test:sources` | Verificar a confirmação do período, a separação conta/cartão, os vínculos de faturas e os rateios desiguais |
 | `npm run test:ui` | Exercitar revisão bancária, edição, diálogos, extratos, temas e janela estreita |
-| `npm run test:portable` | Abrir o executável portátil para verificação visual nativa; feche a janela para concluir |
+| `npm run test:installer` | Verificar o instalador Windows com instalação temporária protegida, abertura de perfil fictício e desinstalação |
 | `npm run package:dir` | Gerar a aplicação desktop descompactada |
-| `npm run package:win` | Gerar o executável portátil Windows x64 |
+| `npm run package:win` | Gerar o instalador NSIS assistido Windows x64 em `release/Despesas-Setup-1.0.0-Windows-x64.exe` |
 | `npm run package:linux` | Gerar AppImage Linux x64; verificado no Ubuntu/WSLg |
 | `npm run audit:artifacts` | Inspecionar a entrega para arquivos privados excluídos |
 | `npm run verify` | Verificar tipos, executar testes e compilar |
@@ -48,6 +49,16 @@ O SQL.js executa SQLite real compilado para JavaScript, usando `sql-asm.js` (`SE
 
 O empacotamento Windows usa `signAndEditExecutable: false` e aplica ícone/metadados em um hook local `afterPack`, com o `rcedit` fornecido pela versão fixada de electron-winstaller. Isso contorna a indisponibilidade de criação de links simbólicos durante a extração da ferramenta padrão. O aplicativo gerado não possui assinatura digital; nenhum certificado ou segredo de assinatura foi incluído. A pasta `assets/` contém o ícone local editável e seus formatos gerados para desktop.
 
+Para gerar o instalador Windows, execute:
+
+```powershell
+npm.cmd run package:win
+```
+
+Abra `release/Despesas-Setup-1.0.0-Windows-x64.exe` e siga o assistente de instalação em português brasileiro. O escopo padrão é o usuário atual, normalmente em `%LOCALAPPDATA%/Programs/Despesas`, com escolha da pasta de instalação. A instalação cria atalhos na Área de Trabalho e no menu Iniciar e registra a opção de desinstalação no Windows. Para remover o aplicativo instalado, use **Configurações > Aplicativos > Aplicativos instalados > Despesas > Desinstalar** ou o desinstalador gerado. A desinstalação padrão preserva o perfil pessoal em `%APPDATA%/Despesas`, incluindo o banco e o `.env`/`config.env` legado privados; siga a orientação de cópia abaixo ao atualizar ou reinstalar.
+
+O instalador contém os recursos do aplicativo e o runtime Electron. O `.env` do projeto é uma configuração de desenvolvimento com credenciais privadas e fica fora do Setup. A configuração pessoal deve ficar no perfil persistente do usuário, preferencialmente em `%APPDATA%/Despesas/.env` no Windows; um `%APPDATA%/Despesas/config.env` existente continua aceito. O aplicativo instalado não procura o projeto nem usa a pasta de trabalho do atalho para encontrar a configuração. A ordem completa está abaixo. O primeiro setup NSIS passou por instalação/desinstalação real em pasta temporária e pelos sete grupos de execução com perfis fictícios; [verification.md](docs/verification.md) distingue esse registro anterior da correção posterior de configuração.
+
 O artefato Linux é `release/Despesas-1.0.0-Linux-x86_64.AppImage`. Os percursos empacotados passaram com a sandbox do Chromium ativada no WSLg, usando o modo de extração do AppImage:
 
 ```sh
@@ -61,7 +72,7 @@ A montagem direta por FUSE não estava disponível porque faltava `libfuse.so.2`
 
 ## Selecionar o ambiente
 
-Somente o processo principal lê `APP_ENV` na inicialização. Um valor desconhecido interrompe a abertura com diagnóstico antes de acessar a base pessoal. O padrão é `demo`. A URL, a interface e o IPC não podem mudar para `personal`.
+O processo principal escolhe um único arquivo de configuração antes de interpretar `APP_ENV`. Nessa etapa, extrai somente `APP_ENV`; credenciais bancárias são interpretadas e fornecidas ao cliente bancário apenas em `personal`. Um `APP_ENV` desconhecido interrompe a abertura com diagnóstico antes de acessar a base pessoal. Sem `APP_ENV` no arquivo escolhido ou no ambiente do processo, o padrão continua `demo`. A URL, a interface e o IPC não podem mudar para `personal`.
 
 PowerShell:
 
@@ -76,7 +87,17 @@ Linux:
 APP_ENV=personal npm run dev
 ```
 
-No desenvolvimento, copie `.env.example` para um `.env` privado na pasta de trabalho e configure `APP_ENV=personal`. Na instalação empacotada, use `config.env` dentro do diretório de dados do usuário do Electron. Variáveis do ambiente têm precedência. Não salve segredos ao lado do executável instalado nem no repositório.
+No desenvolvimento, copie `.env.example` para um `.env` privado na pasta de trabalho e configure `APP_ENV=personal`. No Windows instalado, feche as janelas, coloque a configuração pessoal em `%APPDATA%/Despesas/.env`, incluindo `APP_ENV=personal`, e reabra pelo atalho instalado. Se já usa `config.env` nesse perfil, pode mantê-lo enquanto não houver um `.env` de prioridade maior.
+
+Em uma execução real, `DESPESAS_CONFIG_FILE` com valor não vazio prevalece sobre a busca automática, tanto no desenvolvimento quanto após a instalação. Ele deve conter um caminho absoluto para um arquivo existente. Um caminho explícito inválido interrompe a abertura; um valor vazio usa a busca normal. Fora desse caso, o aplicativo instalado escolhe o primeiro arquivo existente nesta ordem:
+
+1. `<userData>/.env` — normalmente `%APPDATA%/Despesas/.env` no Windows.
+2. `<userData>/config.env` — localização legada compatível.
+3. `.env` na pasta que contém o `Despesas.exe` instalado.
+
+Somente esse arquivo é usado, sem combinar o conteúdo dos demais candidatos. Variáveis do ambiente do processo prevalecem sobre o arquivo escolhido, inclusive `APP_ENV`. No desenvolvimento sem caminho explícito, usa-se o `.env` da pasta de trabalho. O aplicativo instalado nunca busca uma pasta de trabalho arbitrária nem descobre automaticamente o projeto. Sem arquivo de configuração e sem `APP_ENV` no processo, abre a demonstração.
+
+Prefira o `.env` do perfil como localização persistente. A alternativa ao lado do executável fica dentro da pasta de instalação e pode ser removida na desinstalação; arquivos privados nunca devem ser versionados nem incorporados ao Setup. Reinicie o processo principal depois de alterar o arquivo ou o ambiente do processo.
 
 | Comportamento | `personal` | `demo` |
 | --- | --- | --- |
@@ -90,7 +111,7 @@ O HTML é sempre demonstração. Abra `dist/Despesas.html` diretamente no navega
 
 Os processos Electron de demonstração usam o diretório separado `<userData>/demo-runtime` para o bloqueio de instância única e uma partição Chromium não persistente. Abrir a demo não pode exibir ou se comunicar com uma instância pessoal pelo bloqueio de processo; o armazenamento da sessão Chromium também fica separado. A base financeira continua exclusiva de cada janela/documento; a partição Chromium não identifica a sessão financeira.
 
-Em **Preferências > Aparência e região**, o tema **Escuro** usa preto e cinzas neutros, com botões pretos e texto claro. A barra superior acompanha as superfícies da interface; a barra e os menus nativos da janela seguem a preferência salva. **Acompanhar o sistema** usa o tema do sistema operacional. O tema escolhido é restaurado ao reabrir o perfil pessoal.
+Em **Preferências > Aparência e região**, o tema **Escuro** usa preto e cinzas neutros, com botões pretos e texto claro. A janela usa uma barra própria no estilo do aplicativo, com área para arrastar e controles de minimizar, maximizar/restaurar e fechar. A barra acompanha o tema e permanece utilizável com formulários abertos; não há menu horizontal **Despesas / Exibir**. **Acompanhar o sistema** usa o tema do sistema operacional. O tema escolhido é restaurado ao reabrir o perfil pessoal. Os atalhos continuam disponíveis: `Ctrl+R` recarrega, `Ctrl+Shift+R` força a recarga, `Ctrl++`, `Ctrl+-` e `Ctrl+0` ajustam o zoom e `F11` alterna a tela cheia. Na demonstração, `Ctrl+Shift+N` abre outra janela.
 
 ## Dados pessoais, cópia e recuperação
 
@@ -142,7 +163,7 @@ PLUGGY_REMEMBER_SECRET=false
 
 `PLUGGY_ITEM_IDS` aceita até cinco IDs distintos separados por vírgula; espaços, entradas vazias e repetições são removidos. As contas de cada item configurado são consultadas. `PLUGGY_ACCOUNT_IDS` é opcional, aceita o mesmo formato e seleciona quais contas terão suas movimentações importadas. Um valor vazio ou ausente usa a seleção salva de contas; quando não existe seleção, o aplicativo descobre as contas. Não preencha com um identificador de exemplo. Prefira selecionar pelo nome as contas encontradas na interface. Reinicie o processo principal do aplicativo depois de alterar o arquivo.
 
-Na inicialização, listas não vazias do arquivo ou das variáveis de ambiente prevalecem sobre as preferências salvas, evitando que uma seleção antiga esconda novos IDs. Para `PLUGGY_ITEM_IDS`, a variável ausente recupera os itens salvos e o valor explicitamente vazio limpa a seleção de itens. Para `PLUGGY_ACCOUNT_IDS`, que é opcional, tanto vazio quanto ausente preservam a escolha salva de contas. Limpe as contas pela interface quando quiser nova descoberta. Alterações nas preferências valem imediatamente; na próxima abertura, um valor não vazio do arquivo ou do ambiente volta a prevalecer. Omita as variáveis para administrar as seleções persistentes somente pela interface; a variável opcional de contas também pode permanecer vazia. Em desenvolvimento, o arquivo é o `.env` da pasta de trabalho; no aplicativo empacotado, é `<userData>/config.env`.
+Na inicialização, listas não vazias do arquivo ou das variáveis de ambiente prevalecem sobre as preferências salvas, evitando que uma seleção antiga esconda novos IDs. Para `PLUGGY_ITEM_IDS`, a variável ausente recupera os itens salvos e o valor explicitamente vazio limpa a seleção de itens. Para `PLUGGY_ACCOUNT_IDS`, que é opcional, tanto vazio quanto ausente preservam a escolha salva de contas. Limpe as contas pela interface quando quiser nova descoberta. Alterações nas preferências valem imediatamente; na próxima abertura, um valor não vazio do arquivo ou do ambiente volta a prevalecer. Omita as variáveis para administrar as seleções persistentes somente pela interface; a variável opcional de contas também pode permanecer vazia. A busca do arquivo segue **Selecionar o ambiente**, acima, e o ambiente do processo prevalece sobre o único arquivo escolhido.
 
 Não há widget integrado. **Importar extrato** consulta o que a Pluggy já disponibilizou; os itens pessoais normalmente seguem a atualização aproximadamente diária do Meu Pluggy. A conclusão local e a atualização informada pela origem são horários separados. Cada página é reexecutável com upsert por identidade; a marca de conclusão avança somente depois da importação selecionada terminar. Repetir uma importação interrompida não apaga edições manuais nem duplica o mesmo movimento de origem.
 
@@ -174,13 +195,13 @@ O tipo original de débito/crédito fica preservado em `sourceType`. Metadados o
 
 O renderer Electron usa isolamento de contexto e sandbox, sem integração Node. O processo principal valida o documento principal de origem e cada comando. A identidade da sessão demonstrativa é derivada da janela/documento; o HTML não pode solicitar um perfil pessoal.
 
-A entrega Windows x64 inclui `release/Despesas-1.0.0-Windows-x64.exe` e a aplicação descompactada em `release/win-unpacked/Despesas.exe`. A entrega Linux inclui `release/Despesas-1.0.0-Linux-x86_64.AppImage`, verificado no WSLg em modo de extração. A demonstração offline é `dist/Despesas.html`, também distribuída com as licenças em `release/Despesas-1.0.0-Offline-demo.zip`. A checagem atual de tipos/build e os 192 testes unitários/de integração passaram nos dois ambientes. Também passaram onze grupos Electron/navegador, oito grupos existentes da interface, sete de seleção de contas e sete de origens/faturas/rateio desigual. As verificações empacotadas usam perfis sintéticos para persistência, recuperação após falha/recarga, navegação e cancelamentos. O teste nativo anterior do portátil abriu o formulário e encerrou normalmente; o relatório distingue os resultados do pacote final. Os artefatos não têm assinatura digital.
+A entrega Windows x64 usa o instalador assistido `release/Despesas-Setup-1.0.0-Windows-x64.exe`; `release/win-unpacked/Despesas.exe` é a aplicação empacotada que ele instala. A entrega Linux inclui `release/Despesas-1.0.0-Linux-x86_64.AppImage`, verificado no WSLg em modo de extração. A demonstração offline é `dist/Despesas.html`, também distribuída com as licenças em `release/Despesas-1.0.0-Offline-demo.zip`. A correção atual de configuração aprovou tipos/build e 206 testes unitários/de integração no Windows e no Ubuntu/WSLg. Oito grupos de inicialização passaram nas fontes Windows, no aplicativo Windows empacotado atualizado e no AppImage Linux real; o Windows empacotado também passou por sete grupos de execução. As verificações automáticas usam perfis fictícios. A correção privada local autorizada está registrada separadamente. Os testes anteriores da interface/aplicativo e os sete grupos do primeiro instalador NSIS, com sete grupos de execução instalada, continuam no histórico; não se repetiu a instalação sobre o aplicativo já instalado do titular nesta correção. Os artefatos não têm assinatura digital.
 
 Consulte [verification.md](docs/verification.md) para comandos, relatórios e limites precisos. Os testes bancários substituem somente o transporte por respostas fictícias; não houve sincronização com contas reais. A comparação visual com a referência original e a importação real feita pelo titular permanecem etapas separadas. Os artefatos ficam locais; publicar, contratar serviços e conectar contas reais dependem de outro pedido.
 
 O suporte a cartões inclui classificação de origem, cabeçalhos de faturas do provedor e vínculos locais de responsabilidade/conta de pagamento, todos de leitura. Gestão de limite, agenda de parcelamentos, conciliação automática de pagamentos e iniciação de pagamentos ficam fora deste escopo. Vínculos de pessoas e contas são escolhidos explicitamente; nenhuma pessoa é deduzida pelo número do cartão, estabelecimento ou nome do banco. A implementação e a verificação desta funcionalidade não acessaram configuração privada, registros pessoais ou API bancária real; o diagnóstico anterior somente de leitura está documentado separadamente.
 
-O teste de ponta a ponta pode definir `DESPESAS_TEST_USER_DATA` no Electron empacotado ou de desenvolvimento, somente para um subdiretório de perfil abaixo de uma pasta temporária `despesas-e2e-*` ou `despesas-packaged-*` do sistema. Outros caminhos são rejeitados. A configuração vem do `config.env` desse perfil sintético, e o script remove variáveis `PLUGGY_*` herdadas antes de iniciar o processo. Esse recurso serve apenas à verificação com dados fictícios e não permite apontar o aplicativo para uma base pessoal arbitrária.
+O teste de ponta a ponta pode definir `DESPESAS_TEST_USER_DATA` no Electron empacotado ou de desenvolvimento, somente para um subdiretório de perfil abaixo de uma pasta temporária `despesas-e2e-*` ou `despesas-packaged-*` do sistema. Outros caminhos são rejeitados. A busca fica restrita ao `.env` desse perfil fictício, seguido do `config.env` legado; ignora `DESPESAS_CONFIG_FILE`, a pasta de trabalho e os arquivos ao lado do executável. O script também remove variáveis `PLUGGY_*` herdadas antes de iniciar o processo. Esse recurso serve apenas à verificação com dados fictícios e não permite apontar o aplicativo para uma base pessoal arbitrária.
 
 ## Diagnóstico da consulta de movimentações
 

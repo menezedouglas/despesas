@@ -13,6 +13,14 @@ export interface BankBill { id: string; itemId: string; accountId: string; exter
 export interface BankMovement { id: string; itemId: string; accountId: string; externalId: string; date: string; description: string; amountCents: number; currency: string; nature: string; sourceType?: string; billId?: string | null; status: 'review' | 'ignored' | 'linked'; expenseId: string | null; changed: boolean; sourceUpdatedAt: string | null }
 export interface BankStatus { configured: boolean; lastImportAt: string | null; sourceUpdatedAt: string | null; message: string; itemIds: string[]; accountIds: string[]; lastPeriod?: ImportPeriod | null }
 export interface Preferences { theme: 'light' | 'dark' | 'system'; timezone: string }
+export interface DesktopWindowState { maximized: boolean }
+export interface DesktopWindowApi {
+  getState(): Promise<DesktopWindowState>;
+  minimize(): Promise<void>;
+  toggleMaximize(): Promise<DesktopWindowState>;
+  close(): Promise<void>;
+  onStateChange(listener: (state: DesktopWindowState) => void): () => void;
+}
 export interface AuditEntry { id: string; entityType: string; entityId: string; action: string; actorId: string; version: number; timestamp: string; data: string }
 export interface Snapshot { environment: AppEnvironment; today: string; ownerId: string; preferences: Preferences; people: Person[]; groups: Group[]; expenses: Expense[]; settlements: Settlement[]; pending: PairBalance[]; accounts: BankAccount[]; bills: BankBill[]; movements: BankMovement[]; bank: BankStatus; audit: AuditEntry[] }
 export type FieldStatus = 'identified' | 'suggested' | 'missing' | 'ambiguous';
